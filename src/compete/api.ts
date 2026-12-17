@@ -312,6 +312,19 @@ export async function joinableRooms(): Promise<Map<string, string>> {
   return new Map((data as { user_id: string; room_code: string }[]).map((r) => [r.user_id, r.room_code]))
 }
 
+// The link that makes whoever opens it and accepts your friend. The code in it
+// is secret, unlike a username: holding it is what lets someone see your stats.
+export function friendLink(inviteCode: string): string {
+  return `${window.location.origin}/?invite=${encodeURIComponent(inviteCode)}`
+}
+
+// Connects you both ways with the code's owner. Returns their name.
+export async function addFriend(code: string): Promise<string> {
+  const { data, error } = await neon.rpc('add_friend', { code })
+  if (error) fail(error)
+  return data as string
+}
+
 export async function removeFriend(friendId: string): Promise<void> {
   const { error } = await neon.rpc('remove_friend', { friend: friendId })
   if (error) fail(error)

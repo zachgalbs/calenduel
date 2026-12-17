@@ -20,8 +20,8 @@ function isPage(value: string | null): value is Page {
 }
 
 // The open page is kept in the URL (?tab=...), so a refresh lands back on it.
-// ?with= links land on the timer, ready to study together (old ?invite= links, from
-// before friends came only from studying together, land on Stats); the
+// ?with= links land on the timer, ready to study together; ?invite= links land
+// on Stats, where you accept and see each other's numbers; the
 // return trip from Google sign-in keeps the tab it left from.
 function initialPage(): Page {
   const params = new URLSearchParams(window.location.search)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  addFriend,
   ensureProfile,
   fetchDailyTotals,
   fetchFriendSessions,
@@ -7,7 +8,6 @@ import {
   joinableRooms,
   listFriends,
   liveTimes,
-  personLink,
   removeFriend,
   signIn,
   syncSessions,
@@ -27,7 +27,7 @@ import {
   type LiveSession,
   type WeekSummary,
 } from './stats'
-import CopyLink from '../room/CopyLink'
+import AddFriend from './AddFriend'
 import { XIcon } from '../icons'
 import { useUndoable } from '../useUndoable'
 import './Compete.css'
@@ -48,6 +48,19 @@ interface Board {
   totals: DailyTotal[]
   failedUploads: number
   today: string // read at each refresh, so the board rolls over at midnight
+}
+
+// The code from a friend's ?invite= link. Stays in the URL until it's used or
+// dismissed, so it survives signing in.
+function inviteFromUrl(): string | null {
+  return new URLSearchParams(window.location.search).get('invite') || null
+}
+
+function clearInviteFromUrl(): void {
+  const params = new URLSearchParams(window.location.search)
+  params.delete('invite')
+  const query = params.toString()
+  window.history.replaceState(null, '', query ? `/?${query}` : '/')
 }
 
 function errorText(err: unknown): string {
@@ -359,6 +372,9 @@ export default function Compete({
   const [live, setLive] = useState<LiveSession[]>([])
   const [now, setNow] = useState(() => Date.now())
   const [range, setRange] = useState<Range>(7)
+  const [invite, setInvite] = useState<string | null>(inviteFromUrl)
+  const [accepting, setAccepting] = useState(false)
+  const [added, setAdded] = useState<string | null>(null)
   const liveIdsRef = useRef<Set<string>>(new Set())
 
   // A failed read keeps the last answer: live time is a nicety, and the
@@ -492,6 +508,28 @@ export default function Compete({
     }
   }
 
+  function dropInvite() {
+    clearInviteFromUrl()
+    setInvite(null)
+    setError(null)
+  }
+
+  async function acceptInvite(code: string) {
+    setAccepting(true)
+    setError(null)
+    try {
+      setAdded(await addFriend(code))
+      dropInvite()
+      await refresh()
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setAccepting(false)
+    }
+  }
+
+  // Your own link, opened yourself, asks nothing.
+  const pendingInvite = board && invite !== board.profile.inviteCode ? invite : null
   const totals = board ? withLive(board.totals, live, now) : []
   // What each friend is doing now. A break keeps its room open, so it counts;
   // a stopped session waiting on its upload doesn't.
@@ -534,14 +572,16 @@ export default function Compete({
     <section className="compete">
       <header className="compete-head">
         <h2>Friends</h2>
-        {board && <CopyLink link={personLink(board.profile.name)} />}
+        {board && board.friends.length > 0 && !pendingInvite && <AddFriend inviteCode={board.profile.inviteCode} />}
       </header>
 
       {error && <p className="compete-error" role="alert">{error}</p>}
 
       {signedIn === false && (
         <section className="compete-section">
-          <p className="compete-lead">Study with your friends.</p>
+          <p className="compete-lead">
+            {invite ? 'Sign in to add your friend.' : 'Add friends to see their stats.'}
+          </p>
           <button type="button" className="compete-btn primary" onClick={handleSignIn}>
             Sign in with Google
           </button>
@@ -557,10 +597,33 @@ export default function Compete({
             </p>
           )}
 
-          {/* Friends are people you've studied with: joining someone's
-              table, or them joining yours, is what connects you. */}
-          {board.friends.length === 0 && (
-            <p className="compete-lead">Send someone your link.</p>
+          {pendingInvite && (
+            <section className="compete-section">
+              <p className="compete-lead">Add your friend to see each other's stats.</p>
+              <div className="friend-invite">
+                <button
+                  type="button"
+                  className="compete-btn primary"
+                  disabled={accepting}
+                  onClick={() => void acceptInvite(pendingInvite)}
+                >
+                  Add friend
+                </button>
+                <button type="button" className="compete-link" onClick={dropInvite}>
+                  Not now
+                </button>
+              </div>
+            </section>
+          )}
+          {added && <p className="compete-lead" role="status">Added {added}.</p>}
+
+          {/* Friends come from a friend link, or from sitting at the same
+              study table. */}
+          {board.friends.length === 0 && !pendingInvite && !added && (
+            <section className="compete-section">
+              <p className="compete-lead">Add a friend to see their stats.</p>
+              <AddFriend inviteCode={board.profile.inviteCode} primary />
+            </section>
           )}
 
           {board.friends.length > 0 && (
